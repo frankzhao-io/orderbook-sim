@@ -1,0 +1,107 @@
+"""FastAPI service for Limit Order Book matching and TWAP/VWAP execution simulation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal, Optional
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+
+from .book import Order, seed_realistic_book
+from .execution import compare_execution_algos
+
+
+class OrderRequest(BaseModel):
+    side: Literal["buy", "sell"]
+    order_type: Literal["limit", "market"] = "limit"
+    qty: int = Field(..., ge=1, le=5000)
+    price: Optional[float] = Field(default=None, gt=0)
+
+
+class ExecutionSimRequest(BaseModel):
+    total_qty: int = Field(default=450, ge=50, le=3000)
+    side: Literal["buy", "sell"] = "buy"
+    n_slices: int = Field(default=6, ge=2, le=20)
+
+
+def create_app(seed: int = 42) -> FastAPI:
+    """Create and configure the Order Book Simulator FastAPI application."""
+    app = FastAPI(title="orderbook-sim", version="0.1.0")
+    state = {"book": seed_realistic_book(mid=100.0, tick_size=0.05, levels=10, seed=seed), "oid": 0}
+    dashboard_path = Path(__file__).resolve().parents[2] / "dashboard" / "index.html"
+
+    def _book_snapshot() -> dict:
+        b = state["book"]
+        return {
+            "best_bid": b.best_bid(),
+            "best_ask": b.best_ask(),
+            "spread": b.spread(),
+            "mid_price": b.mid_price(),
+            "total_trades": len(b.trades),
+            "resting_count": len(b.orders_by_id),
+            "depth": b.l2_depth(levels=10),
+            "resting_orders": b.resting_orders(limit=25),
+            "recent_trades": [
+                {
+                    "trade_id": t.trade_id,
+                    "price": t.price,
+                    "qty": t.qty,
+                    "aggressor_side": t.aggressor_side,
+                    "timestamp": t.timestamp,
+                }
+                for t in reversed(b.trades[-20:])
+            ],
+        }
+
+    @app.get("/", response_class=HTMLResponse)
+    def serve_dashboard() -> str:
+        if dashboard_path.exists():
+            return dashboard_path.read_text(encoding="utf-8")
+        return "<h1>orderbook-sim API</h1>"
+
+    @app.get("/health")
+    def health() -> dict:
+        return {"status": "ok", "resting_orders": len(state["book"].orders_by_id)}
+
+    @app.get("/api/book")
+    def get_book() -> dict:
+        return _book_snapshot()
+
+    @app.post("/api/order")
+    def submit_order(req: OrderRequest) -> dict:
+        if req.order_type == "limit" and req.price is None:
+            raise HTTPException(status_code=400, detail="Limit order requires a positive price")
+        state["oid"] += 1
+        oid = f"usr-{state['oid']}"
+        trades = state["book"].submit_order(
+            Order(order_id=oid, side=req.side, order_type=req.order_type, qty=req.qty, price=req.price)
+        )
+        return {
+            "order_id": oid,
+            "filled_qty": sum(t.qty for t in trades),
+            "trades_count": len(trades),
+            "book": _book_snapshot(),
+        }
+
+    @app.delete("/api/order/{order_id}")
+    def cancel_order(order_id: str) -> dict:
+        if not state["book"].cancel_order(order_id):
+            raise HTTPException(status_code=404, detail=f"Order not found: {order_id}")
+        return {"cancelled": order_id, "book": _book_snapshot()}
+
+    @app.post("/api/reset")
+    def reset_book() -> dict:
+        state["book"] = seed_realistic_book(mid=100.0, tick_size=0.05, levels=10, seed=seed)
+        state["oid"] = 0
+        return _book_snapshot()
+
+    @app.post("/api/simulate-execution")
+    def simulate_execution(req: ExecutionSimRequest) -> dict:
+        return compare_execution_algos(total_qty=req.total_qty, side=req.side, n_slices=req.n_slices, seed=seed)
+
+    return app
+
+
+app = create_app()

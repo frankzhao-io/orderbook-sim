@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>orderbook-sim — Limit Order Book &amp; TWAP/VWAP Execution Simulator</title>
+  <style>
+    :root {
+      --bg: #f8fafc; --panel: #ffffff; --elevated: #f1f5f9;
+      --border: #e2e8f0; --text: #0f172a; --muted: #64748b;
+      --primary: #2563eb; --ok: #059669; --err: #dc2626;
+      --accent: #0f172a; --accent-text: #ffffff;
+    }
+    body.dark {
+      --bg: #0b1120; --panel: #111827; --elevated: #1e293b;
+      --border: #334155; --text: #f1f5f9; --muted: #94a3b8;
+      --primary: #3b82f6; --ok: #10b981; --err: #ef4444;
+      --accent: #3b82f6; --accent-text: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    .container { max-width: 1320px; margin: 0 auto; padding: 16px 20px 36px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 20px; }
+    .brand p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .header-controls { display: flex; gap: 8px; align-items: center; }
+    .seg-group { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; }
+    .seg-btn { border: none; background: transparent; color: var(--muted); padding: 6px 11px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .seg-btn.active { background: var(--accent); color: var(--accent-text); }
+    .tabbar { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab-btn { border: 1px solid var(--border); background: var(--panel); color: var(--muted); padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .tab-btn.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    .hidden { display: none !important; }
+    .kpi-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px; }
+    @media (max-width: 960px) { .kpi-row { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 540px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .kpi .lbl { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+    .kpi .val { font-size: 17px; font-weight: 700; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .grid { display: grid; grid-template-columns: 1fr 350px; gap: 16px; align-items: start; }
+    @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 780px) { .two-col { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+    .card h2 { margin: 0; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    canvas { width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; background: var(--elevated); }
+    label { display: block; font-size: 12px; font-weight: 600; margin-top: 9px; }
+    input, select { width: 100%; margin-top: 4px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; background: var(--elevated); color: var(--text); }
+    .btn-primary { width: 100%; background: var(--primary); color: #fff; border: none; border-radius: 7px; padding: 8px 14px; font-weight: 600; font-size: 13px; cursor: pointer; margin-top: 10px; }
+    .btn-outline { border: 1px solid var(--border); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-size: 11px; }
+    .mono { font-family: ui-monospace, monospace; font-size: 11.5px; }
+    .ok { color: var(--ok); font-weight: 700; }
+    .err { color: var(--err); font-weight: 700; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; background: rgba(37, 99, 235, 0.12); color: var(--primary); }
+    .tip-badge { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--border); font-size: 10px; font-weight: 700; color: var(--muted); background: var(--elevated); cursor: help; position: relative; }
+    .tip-badge:hover::after { content: attr(data-tip); position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%); width: 210px; white-space: normal; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 11px; font-weight: 400; line-height: 1.4; box-shadow: 0 8px 20px rgba(0,0,0,0.16); z-index: 999; }
+    .interactive-flow { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 8px 2px 12px; }
+    .flow-node { flex: 1; min-width: 150px; border: 1.5px solid var(--border); background: var(--elevated); border-radius: 10px; padding: 10px; cursor: pointer; text-align: left; color: var(--text); }
+    .flow-node.active { border-color: var(--primary); background: rgba(37, 99, 235, 0.1); }
+    .flow-arrow { font-size: 18px; font-weight: 700; color: var(--primary); }
+    .inspector-box { background: var(--elevated); border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 8px; padding: 12px 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>orderbook-sim</h1>
+        <p id="subTxt">Price-Time Priority Limit Order Book &amp; TWAP / VWAP Execution Simulator</p>
+      </div>
+      <div class="header-controls">
+        <div class="seg-group">
+          <button id="langEnBtn" class="seg-btn active">EN</button>
+          <button id="langZhBtn" class="seg-btn">繁中</button>
+        </div>
+        <button id="themeBtn" class="btn-outline">Theme: Light</button>
+      </div>
+    </header>
+
+    <nav class="tabbar">
+      <button id="tabMainBtn" class="tab-btn active">Order Book &amp; Execution</button>
+      <button id="tabGuideBtn" class="tab-btn">Matching Engine Guide</button>
+    </nav>
+
+    <div id="mainPage">
+      <div class="kpi-row">
+        <div class="kpi"><div class="lbl"><span id="lblBid">Best Bid</span><span class="tip-badge" data-tip-key="tipBid" data-tip="Highest buy limit price currently resting on the book.">?</span></div><div class="val ok" id="kBid">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblAsk">Best Ask</span><span class="tip-badge" data-tip-key="tipAsk" data-tip="Lowest sell limit price currently resting on the book.">?</span></div><div class="val err" id="kAsk">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblSpr">Spread</span><span class="tip-badge" data-tip-key="tipSpr" data-tip="Best Ask minus Best Bid — transaction friction.">?</span></div><div class="val" id="kSpr">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblMid">Mid Price</span><span class="tip-badge" data-tip-key="tipMid" data-tip="Average of Best Bid and Best Ask.">?</span></div><div class="val" id="kMid">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblTrd">Total Trades</span><span class="tip-badge" data-tip-key="tipTrd" data-tip="Executed fills recorded by the matching engine.">?</span></div><div class="val" id="kTrd">0</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblOrd">Resting Orders</span><span class="tip-badge" data-tip-key="tipOrd" data-tip="Active unfilled limit orders sitting in FIFO queues.">?</span></div><div class="val" id="kOrd">0</div></div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <h2 id="depthTitle">L2 Cumulative Order Book Depth (Bids vs Asks)</h2>
+              <button id="resetBookBtn" class="btn-outline">Reset Book</button>
+            </div>
+            <canvas id="depthCanvas" width="880" height="230"></canvas>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 id="algoTitle">Execution Algo Comparison (Market Sweep vs TWAP vs VWAP)</h2>
+              <span id="algoMidBadge" class="mono"></span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Algorithm</th><th>Filled Qty</th><th>Avg Fill Price</th><th>Slippage (bps)</th></tr></thead>
+                <tbody id="algoBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head"><h2 id="tapeTitle">Recent Trades Tape</h2></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>ID</th><th>Side</th><th>Price</th><th>Qty</th></tr></thead>
+                  <tbody id="tradesBody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h2 id="restTitle">Resting Orders (Click Cancel)</h2></div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>ID</th><th>Side</th><th>Price</th><th>Qty</th><th></th></tr></thead>
+                  <tbody id="restBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h2 id="ordCardTitle">Submit Order (FIFO Engine)</h2>
+            <label for="ordSideSel" id="lblOrdSide">Side</label>
+            <select id="ordSideSel"><option value="buy">Buy</option><option value="sell">Sell</option></select>
+            <label for="ordTypeSel" id="lblOrdType">Order Type</label>
+            <select id="ordTypeSel"><option value="limit">Limit</option><option value="market">Market</option></select>
+            <label for="ordPriceInput" id="lblOrdPrice">Limit Price</label>
+            <input id="ordPriceInput" type="number" step="0.05" value="100.05" />
+            <label for="ordQtyInput" id="lblOrdQty">Quantity</label>
+            <input id="ordQtyInput" type="number" min="1" max="5000" value="80" />
+            <button id="submitOrdBtn" class="btn-primary">Submit Order</button>
+            <div id="ordStatus" class="mono" style="margin-top:8px;"></div>
+          </div>
+
+          <div class="card">
+            <h2 id="simCardTitle">Execution Algo Race</h2>
+            <label for="simQtyInput" id="lblSimQty">Parent Order Qty</label>
+            <input id="simQtyInput" type="number" min="50" max="3000" step="50" value="450" />
+            <label for="simSideSel" id="lblSimSide">Side</label>
+            <select id="simSideSel"><option value="buy">Buy</option><option value="sell">Sell</option></select>
+            <label for="simSlicesInput" id="lblSimSlices">Time Slices (N)</label>
+            <input id="simSlicesInput" type="number" min="2" max="20" value="6" />
+            <button id="runAlgoBtn" class="btn-primary">Run Sweep vs TWAP vs VWAP</button>
+            <div id="algoStatus" class="mono" style="margin-top:8px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="guidePage" class="hidden"></div>
+  </div>
+
+  <script>
+    let lang = 'en';
+    let isDark = false;
+    let activeNode = 0;
+    const depthCanvas = document.getElementById('depthCanvas');
+
+    const I18N = {
+      en: {
+        sub: 'Price-Time Priority Limit Order Book & TWAP / VWAP Execution Simulator',
+        tabMain: 'Order Book & Execution', tabGuide: 'Matching Engine Guide',
+        themeLight: 'Theme: Light', themeDark: 'Theme: Dark',
+        lblBid: 'Best Bid', lblAsk: 'Best Ask', lblSpr: 'Spread', lblMid: 'Mid Price', lblTrd: 'Total Trades', lblOrd: 'Resting Orders',
+        depthTitle: 'L2 Cumulative Order Book Depth (Bids vs Asks)', resetBookBtn: 'Reset Book',
+        algoTitle: 'Execution Algo Comparison (Market Sweep vs TWAP vs VWAP)',
+        tapeTitle: 'Recent Trades Tape', restTitle: 'Resting Orders (Click Cancel)',
+        ordCardTitle: 'Submit Order (FIFO Engine)', submitOrdBtn: 'Submit Order',
+        simCardTitle: 'Execution Algo Race', runAlgoBtn: 'Run Sweep vs TWAP vs VWAP',
+        tipBid: 'Highest buy limit price currently resting on the book.',
+        tipAsk: 'Lowest sell limit price currently resting on the book.',
+        tipSpr: 'Best Ask minus Best Bid — immediate crossing cost.',
+        tipMid: 'Average of Best Bid and Best Ask.',
+        tipTrd: 'Executed fills recorded by the matching engine.',
+        tipOrd: 'Active unfilled limit orders sitting in FIFO queues.',
+      },
+      zh: {
+        sub: '價格時間優先限價委託簿撮合引擎 & TWAP / VWAP 拆單執行模擬器',
+        tabMain: '委託簿與拆單模擬', tabGuide: '撮合原理與流程圖',
+        themeLight: '主題：淺色', themeDark: '主題：深色',
+        lblBid: '最佳買價', lblAsk: '最佳賣價', lblSpr: '買賣價差', lblMid: '中間價', lblTrd: '總成交筆數', lblOrd: '掛單筆數',
+        depthTitle: 'L2 委託簿累積深度圖（綠買盤 vs 紅賣盤）', resetBookBtn: '重置委託簿',
+        algoTitle: '演算法下單對比（市價全敲 vs TWAP vs VWAP）',
+        tapeTitle: '最新成交明細 (Trades)', restTitle: '未成交掛單（可單擊撤單）',
+        ordCardTitle: '手動下單測試 (FIFO 撮合)', submitOrdBtn: '送出委託單',
+        simCardTitle: '大單拆單演算法競賽', runAlgoBtn: '執行 Sweep vs TWAP vs VWAP',
+        tipBid: '目前委託簿上最高的買進限價（Bid）。',
+        tipAsk: '目前委託簿上最低的賣出限價（Ask）。',
+        tipSpr: '最佳賣價減去最佳買價，代表立刻吃單的價差摩擦。',
+        tipMid: '最佳買價與最佳賣價的平均值。',
+        tipTrd: '撮合引擎已成交的筆數。',
+        tipOrd: '目前仍在委託簿上排隊等待成交的限價單數。',
+      }
+    };
+
+    function css(v) { return getComputedStyle(document.body).getPropertyValue(v).trim(); }
+    async function fetchJson(url, opts) {
+      const r = await fetch(url, opts);
+      if (!r.ok) throw new Error(`${r.status}: ${await r.text()}`);
+      return r.json();
+    }
+
+    function drawDepth(depth) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = 880, h = 230;
+      depthCanvas.width = w * dpr; depthCanvas.height = h * dpr;
+      const ctx = depthCanvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const bids = (depth.bids || []).slice().reverse(); // low to high price
+      const asks = depth.asks || [];
+      if (!bids.length && !asks.length) return;
+
+      let cumB = 0; const bidPts = bids.slice().reverse().map(b => { cumB += b.qty; return { price: b.price, cum: cumB }; }).reverse();
+      let cumA = 0; const askPts = asks.map(a => { cumA += a.qty; return { price: a.price, cum: cumA }; });
+      const maxCum = Math.max(cumB, cumA, 50);
+
+      const padL = 44, padR = 20, padT = 18, padB = 26;
+      const midX = w / 2, halfW = (w - padL - padR) / 2 - 10, plotH = h - padT - padB;
+
+      // Bid staircase (left half)
+      ctx.fillStyle = 'rgba(5, 150, 105, 0.22)'; ctx.strokeStyle = css('--ok'); ctx.lineWidth = 2;
+      ctx.beginPath();
+      bidPts.forEach((p, i) => {
+        const x = padL + (i / Math.max(1, bidPts.length - 1)) * halfW;
+        const y = padT + plotH - (p.cum / maxCum) * plotH;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      if (bidPts.length) {
+        ctx.stroke();
+        ctx.lineTo(padL + halfW, padT + plotH); ctx.lineTo(padL, padT + plotH); ctx.closePath(); ctx.fill();
+      }
+
+      // Ask staircase (right half)
+      const askStart = midX + 10;
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.22)'; ctx.strokeStyle = css('--err'); ctx.lineWidth = 2;
+      ctx.beginPath();
+      askPts.forEach((p, i) => {
+        const x = askStart + (i / Math.max(1, askPts.length - 1)) * halfW;
+        const y = padT + plotH - (p.cum / maxCum) * plotH;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      if (askPts.length) {
+        ctx.stroke();
+        ctx.lineTo(askStart + halfW, padT + plotH); ctx.lineTo(askStart, padT + plotH); ctx.closePath(); ctx.fill();
+      }
+
+      ctx.fillStyle = css('--muted'); ctx.font = '11px ui-monospace, monospace';
+      ctx.textAlign = 'left'; if (bidPts.length) ctx.fillText(`Bid ${bidPts[0].price}`, padL, h - 7);
+      ctx.textAlign = 'right'; if (bidPts.length) ctx.fillText(`${bidPts[bidPts.length - 1].price}`, padL + halfW, h - 7);
+      ctx.textAlign = 'left'; if (askPts.length) ctx.fillText(`${askPts[0].price}`, askStart, h - 7);
+      ctx.textAlign = 'right'; if (askPts.length) ctx.fillText(`Ask ${askPts[askPts.length - 1].price}`, askStart + halfW, h - 7);
+    }
+
+    function renderBook(b) {
+      document.getElementById('kBid').textContent = b.best_bid !== null ? b.best_bid.toFixed(2) : '—';
+      document.getElementById('kAsk').textContent = b.best_ask !== null ? b.best_ask.toFixed(2) : '—';
+      document.getElementById('kSpr').textContent = b.spread !== null ? b.spread.toFixed(2) : '—';
+      document.getElementById('kMid').textContent = b.mid_price !== null ? b.mid_price.toFixed(2) : '—';
+      document.getElementById('kTrd').textContent = b.total_trades;
+      document.getElementById('kOrd').textContent = b.resting_count;
+      drawDepth(b.depth);
+
+      document.getElementById('tradesBody').innerHTML = b.recent_trades.length
+        ? b.recent_trades.slice(0, 10).map(t => `<tr><td class="mono">${t.trade_id}</td><td class="${t.aggressor_side === 'buy' ? 'ok' : 'err'}">${t.aggressor_side}</td><td class="mono">${t.price.toFixed(2)}</td><td class="mono">${t.qty}</td></tr>`).join('')
+        : `<tr><td colspan="4" style="color:var(--muted);">${lang === 'zh' ? '尚無成交' : 'No trades yet'}</td></tr>`;
+
+      document.getElementById('restBody').innerHTML = b.resting_orders.slice(0, 10).map(o => `
+        <tr><td class="mono">${o.order_id}</td><td class="${o.side === 'buy' ? 'ok' : 'err'}">${o.side}</td><td class="mono">${o.price.toFixed(2)}</td><td class="mono">${o.qty}</td><td><button class="btn-outline" style="padding:2px 6px;font-size:11px;" onclick="cancelOrd('${o.order_id}')">×</button></td></tr>
+      `).join('');
+    }
+
+    async function cancelOrd(oid) {
+      const res = await fetchJson(`/api/order/${encodeURIComponent(oid)}`, { method: 'DELETE' });
+      renderBook(res.book);
+    }
+    window.cancelOrd = cancelOrd;
+
+    async function runAlgoSim() {
+      const st = document.getElementById('algoStatus');
+      try {
+        const res = await fetchJson('/api/simulate-execution', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            total_qty: parseInt(document.getElementById('simQtyInput').value, 10),
+            side: document.getElementById('simSideSel').value,
+            n_slices: parseInt(document.getElementById('simSlicesInput').value, 10),
+          })
+        });
+        document.getElementById('algoMidBadge').textContent = `Arrival Mid: ${res.arrival_mid.toFixed(2)}`;
+        document.getElementById('algoBody').innerHTML = res.results.map(r => `
+          <tr><td><strong>${r.algo}</strong></td><td class="mono">${r.filled_qty}</td><td class="mono">${r.avg_fill_price.toFixed(4)}</td><td class="mono ${r.slippage_bps > 15 ? 'err' : 'ok'}">${r.slippage_bps.toFixed(2)} bps</td></tr>
+        `).join('');
+        st.textContent = '';
+      } catch (err) { st.textContent = err.message; }
+    }
+
+    function renderGuide() {
+      const isZh = lang === 'zh';
+      const nodes = isZh
+        ? [
+            { step: 'NODE 1', title: '委託單進入', desc: '接收 Limit（限價）或 Market（市價）單，檢查數量與價格合法性。' },
+            { step: 'NODE 2', title: '跨價差撮合', desc: '買單從最低賣價開始吃（賣單從最高買價開始吃），直到無法成交。' },
+            { step: 'NODE 3', title: '同價 FIFO 排隊', desc: '同一價格層級依時間先後（deque）依序撮合，落實 Price-Time Priority。' },
+            { step: 'NODE 4', title: '掛單或拆單省滑價', desc: '未成交的限價單留在委託簿；大單可透過 TWAP/VWAP 拆單降低市場衝擊。' },
+          ]
+        : [
+            { step: 'NODE 1', title: 'Order Validation', desc: 'Accepts Limit or Market orders and validates positive qty/price.' },
+            { step: 'NODE 2', title: 'Cross-Spread Match', desc: 'Walks opposite best price levels until limit price or qty is exhausted.' },
+            { step: 'NODE 3', title: 'FIFO Queueing', desc: 'Orders at identical price levels match strictly in arrival order (deque).' },
+            { step: 'NODE 4', title: 'Rest or Algo Slice', desc: 'Unfilled limit qty rests on book; TWAP/VWAP slice large orders to cut slippage.' },
+          ];
+      const cur = nodes[activeNode];
+      document.getElementById('guidePage').innerHTML = `
+        <div class="card">
+          <div class="card-head"><h2>${isZh ? '互動式撮合引擎流程圖' : 'Interactive Matching Engine Flowchart'}</h2></div>
+          <div class="interactive-flow">
+            ${nodes.map((n, i) => `
+              <button type="button" class="flow-node ${i === activeNode ? 'active' : ''}" data-fn="${i}">
+                <div style="font-size:10.5px;font-weight:700;color:var(--primary);">${n.step}</div>
+                <div style="font-size:13px;font-weight:700;margin-top:3px;">${n.title}</div>
+              </button>${i < nodes.length - 1 ? '<span class="flow-arrow">→</span>' : ''}
+            `).join('')}
+          </div>
+          <div class="inspector-box"><strong>${cur.step} · ${cur.title}</strong><div style="margin-top:4px;font-size:13px;color:var(--muted);">${cur.desc}</div></div>
+        </div>
+      `;
+      document.querySelectorAll('.flow-node').forEach(b => b.addEventListener('click', () => { activeNode = parseInt(b.dataset.fn, 10); renderGuide(); }));
+    }
+
+    function applyI18n() {
+      const d = I18N[lang];
+      Object.keys(d).forEach(k => { const el = document.getElementById(k); if (el) el.textContent = d[k]; });
+      document.getElementById('subTxt').textContent = d.sub;
+      document.getElementById('themeBtn').textContent = isDark ? d.themeDark : d.themeLight;
+      document.querySelectorAll('[data-tip-key]').forEach(el => { const k = el.getAttribute('data-tip-key'); if (d[k]) el.setAttribute('data-tip', d[k]); });
+      renderGuide();
+    }
+
+    document.getElementById('langEnBtn').addEventListener('click', () => { lang = 'en'; langEnBtn.classList.add('active'); langZhBtn.classList.remove('active'); applyI18n(); });
+    document.getElementById('langZhBtn').addEventListener('click', () => { lang = 'zh'; langZhBtn.classList.add('active'); langEnBtn.classList.remove('active'); applyI18n(); });
+    document.getElementById('themeBtn').addEventListener('click', () => { isDark = !isDark; document.body.classList.toggle('dark', isDark); applyI18n(); fetchJson('/api/book').then(renderBook); });
+    document.getElementById('tabMainBtn').addEventListener('click', () => { tabMainBtn.classList.add('active'); tabGuideBtn.classList.remove('active'); mainPage.classList.remove('hidden'); guidePage.classList.add('hidden'); });
+    document.getElementById('tabGuideBtn').addEventListener('click', () => { tabGuideBtn.classList.add('active'); tabMainBtn.classList.remove('active'); guidePage.classList.remove('hidden'); mainPage.classList.add('hidden'); });
+
+    document.getElementById('submitOrdBtn').addEventListener('click', async () => {
+      const st = document.getElementById('ordStatus');
+      try {
+        const res = await fetchJson('/api/order', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            side: document.getElementById('ordSideSel').value,
+            order_type: document.getElementById('ordTypeSel').value,
+            price: document.getElementById('ordTypeSel').value === 'limit' ? parseFloat(document.getElementById('ordPriceInput').value) : null,
+            qty: parseInt(document.getElementById('ordQtyInput').value, 10),
+          })
+        });
+        st.textContent = `✓ ${res.order_id} | Filled ${res.filled_qty} (${res.trades_count} trades)`;
+        renderBook(res.book);
+      } catch (err) { st.textContent = `✗ ${err.message}`; }
+    });
+
+    document.getElementById('resetBookBtn').addEventListener('click', async () => { renderBook(await fetchJson('/api/reset', { method: 'POST' })); });
+    document.getElementById('runAlgoBtn').addEventListener('click', runAlgoSim);
+
+    applyI18n();
+    fetchJson('/api/book').then(renderBook);
+    runAlgoSim();
+  </script>
+</body>
+</html>
