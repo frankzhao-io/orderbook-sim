@@ -10,12 +10,12 @@ from typing import Deque, Dict, List, Literal, Optional
 
 
 Side = Literal["buy", "sell"]
-OrderType = Literal["limit", "market"]
+OrderType = Literal["limit", "market", "ioc", "fok"]
 
 
 @dataclass
 class Order:
-    """Single limit or market order in the matching engine."""
+    """Single limit, market, IOC, FOK, or iceberg order in the matching engine."""
 
     order_id: str
     side: Side
@@ -23,6 +23,8 @@ class Order:
     qty: int
     price: Optional[float] = None
     timestamp: int = 0
+    display_qty: Optional[int] = None
+    hidden_qty: int = 0
 
 
 @dataclass(frozen=True)
@@ -94,12 +96,29 @@ class OrderBook:
             if idx < len(prices) and prices[idx] == price:
                 prices.pop(idx)
 
+    def _available_liquidity(self, side: Side, limit_price: float) -> int:
+        """Compute total fillable opposite-side liquidity at or better than limit_price."""
+        total = 0
+        if side == "buy":
+            for p in self.ask_prices:
+                if p > limit_price:
+                    break
+                total += sum(o.qty + o.hidden_qty for o in self.asks[p])
+        else:
+            for p in reversed(self.bid_prices):
+                if p < limit_price:
+                    break
+                total += sum(o.qty + o.hidden_qty for o in self.bids[p])
+        return total
+
     def submit_order(self, order: Order) -> List[Trade]:
-        """Match incoming order against opposite side (FIFO) and rest unfilled limit qty."""
+        """Match incoming order against opposite side (FIFO) and handle limit/IOC/FOK/Iceberg."""
         if order.qty <= 0:
             raise ValueError("Order quantity must be positive")
-        if order.order_type == "limit" and (order.price is None or order.price <= 0):
-            raise ValueError("Limit order must have a positive price")
+        if order.order_type in ("limit", "ioc", "fok") and (order.price is None or order.price <= 0):
+            raise ValueError(f"{order.order_type} order must have a positive price")
+        if order.display_qty is not None and order.display_qty <= 0:
+            raise ValueError("display_qty must be positive")
         if order.order_id in self.orders_by_id:
             raise ValueError(f"Duplicate order_id: {order.order_id}")
 
@@ -108,66 +127,65 @@ class OrderBook:
         if order.price is not None:
             order.price = round(float(order.price), 4)
 
+        if order.order_type == "fok":
+            avail = self._available_liquidity(order.side, order.price)  # type: ignore[arg-type]
+            if avail < order.qty:
+                return []
+
         executed: List[Trade] = []
         remaining = order.qty
+
+        def _consume_level(level_q: Deque[Order], best_p: float, side_label: Side) -> None:
+            nonlocal remaining
+            while remaining > 0 and level_q:
+                resting = level_q[0]
+                fill_qty = min(remaining, resting.qty)
+                remaining -= fill_qty
+                resting.qty -= fill_qty
+                self._trade_seq += 1
+                tr = Trade(
+                    trade_id=f"tr-{self._trade_seq}",
+                    buy_order_id=order.order_id if side_label == "buy" else resting.order_id,
+                    sell_order_id=resting.order_id if side_label == "buy" else order.order_id,
+                    price=best_p,
+                    qty=fill_qty,
+                    aggressor_side=side_label,
+                    timestamp=order.timestamp,
+                )
+                executed.append(tr)
+                self.trades.append(tr)
+                if resting.qty == 0:
+                    level_q.popleft()
+                    if resting.hidden_qty > 0 and resting.display_qty is not None:
+                        replenish = min(resting.hidden_qty, resting.display_qty)
+                        resting.qty = replenish
+                        resting.hidden_qty -= replenish
+                        resting.timestamp = self._next_seq()
+                        level_q.append(resting)  # Re-queue iceberg slice at back of FIFO
+                    else:
+                        self.orders_by_id.pop(resting.order_id, None)
 
         if order.side == "buy":
             while remaining > 0 and self.ask_prices:
                 best_p = self.ask_prices[0]
-                if order.order_type == "limit" and best_p > order.price:  # type: ignore[operator]
+                if order.order_type in ("limit", "ioc", "fok") and best_p > order.price:  # type: ignore[operator]
                     break
-                level_q = self.asks[best_p]
-                while remaining > 0 and level_q:
-                    resting = level_q[0]
-                    fill_qty = min(remaining, resting.qty)
-                    remaining -= fill_qty
-                    resting.qty -= fill_qty
-                    self._trade_seq += 1
-                    tr = Trade(
-                        trade_id=f"tr-{self._trade_seq}",
-                        buy_order_id=order.order_id,
-                        sell_order_id=resting.order_id,
-                        price=best_p,
-                        qty=fill_qty,
-                        aggressor_side="buy",
-                        timestamp=order.timestamp,
-                    )
-                    executed.append(tr)
-                    self.trades.append(tr)
-                    if resting.qty == 0:
-                        level_q.popleft()
-                        self.orders_by_id.pop(resting.order_id, None)
+                _consume_level(self.asks[best_p], best_p, "buy")
                 self._remove_empty_level("sell", best_p)
         else:
             while remaining > 0 and self.bid_prices:
                 best_p = self.bid_prices[-1]
-                if order.order_type == "limit" and best_p < order.price:  # type: ignore[operator]
+                if order.order_type in ("limit", "ioc", "fok") and best_p < order.price:  # type: ignore[operator]
                     break
-                level_q = self.bids[best_p]
-                while remaining > 0 and level_q:
-                    resting = level_q[0]
-                    fill_qty = min(remaining, resting.qty)
-                    remaining -= fill_qty
-                    resting.qty -= fill_qty
-                    self._trade_seq += 1
-                    tr = Trade(
-                        trade_id=f"tr-{self._trade_seq}",
-                        buy_order_id=resting.order_id,
-                        sell_order_id=order.order_id,
-                        price=best_p,
-                        qty=fill_qty,
-                        aggressor_side="sell",
-                        timestamp=order.timestamp,
-                    )
-                    executed.append(tr)
-                    self.trades.append(tr)
-                    if resting.qty == 0:
-                        level_q.popleft()
-                        self.orders_by_id.pop(resting.order_id, None)
+                _consume_level(self.bids[best_p], best_p, "sell")
                 self._remove_empty_level("buy", best_p)
 
         if remaining > 0 and order.order_type == "limit":
-            order.qty = remaining
+            if order.display_qty is not None and remaining > order.display_qty:
+                order.qty = order.display_qty
+                order.hidden_qty = remaining - order.display_qty
+            else:
+                order.qty = remaining
             self._add_resting_order(order)
 
         return executed
@@ -210,6 +228,7 @@ class OrderBook:
                 "side": o.side,
                 "price": o.price,
                 "qty": o.qty,
+                "hidden_qty": o.hidden_qty,
                 "timestamp": o.timestamp,
             })
         return list(reversed(out))

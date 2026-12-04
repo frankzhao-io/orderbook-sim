@@ -118,6 +118,7 @@
                 <tbody id="algoBody"></tbody>
               </table>
             </div>
+            <canvas id="sliceCanvas" width="880" height="170" style="margin-top:10px;"></canvas>
           </div>
 
           <div class="two-col">
@@ -148,11 +149,18 @@
             <label for="ordSideSel" id="lblOrdSide">Side</label>
             <select id="ordSideSel"><option value="buy">Buy</option><option value="sell">Sell</option></select>
             <label for="ordTypeSel" id="lblOrdType">Order Type</label>
-            <select id="ordTypeSel"><option value="limit">Limit</option><option value="market">Market</option></select>
+            <select id="ordTypeSel">
+              <option value="limit">Limit</option>
+              <option value="market">Market</option>
+              <option value="ioc">IOC (Immediate-Or-Cancel)</option>
+              <option value="fok">FOK (Fill-Or-Kill)</option>
+            </select>
             <label for="ordPriceInput" id="lblOrdPrice">Limit Price</label>
             <input id="ordPriceInput" type="number" step="0.05" value="100.05" />
             <label for="ordQtyInput" id="lblOrdQty">Quantity</label>
             <input id="ordQtyInput" type="number" min="1" max="5000" value="80" />
+            <label for="ordDisplayInput" id="lblOrdDisplay">Iceberg Display Qty (optional)</label>
+            <input id="ordDisplayInput" type="number" min="1" placeholder="Leave blank for normal" />
             <button id="submitOrdBtn" class="btn-primary">Submit Order</button>
             <div id="ordStatus" class="mono" style="margin-top:8px;"></div>
           </div>
@@ -292,7 +300,7 @@
         : `<tr><td colspan="4" style="color:var(--muted);">${lang === 'zh' ? '尚無成交' : 'No trades yet'}</td></tr>`;
 
       document.getElementById('restBody').innerHTML = b.resting_orders.slice(0, 10).map(o => `
-        <tr><td class="mono">${o.order_id}</td><td class="${o.side === 'buy' ? 'ok' : 'err'}">${o.side}</td><td class="mono">${o.price.toFixed(2)}</td><td class="mono">${o.qty}</td><td><button class="btn-outline" style="padding:2px 6px;font-size:11px;" onclick="cancelOrd('${o.order_id}')">×</button></td></tr>
+        <tr><td class="mono">${o.order_id}</td><td class="${o.side === 'buy' ? 'ok' : 'err'}">${o.side}</td><td class="mono">${o.price.toFixed(2)}</td><td class="mono">${o.qty}${o.hidden_qty > 0 ? ` <span class="badge">+${o.hidden_qty} hid</span>` : ''}</td><td><button class="btn-outline" style="padding:2px 6px;font-size:11px;" onclick="cancelOrd('${o.order_id}')">×</button></td></tr>
       `).join('');
     }
 
@@ -301,6 +309,42 @@
       renderBook(res.book);
     }
     window.cancelOrd = cancelOrd;
+
+    function drawSliceChart(results) {
+      const c = document.getElementById('sliceCanvas');
+      const dpr = window.devicePixelRatio || 1;
+      const w = 880, h = 170;
+      c.width = w * dpr; c.height = h * dpr;
+      const ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const twap = results.find(r => r.algo === 'TWAP');
+      const vwap = results.find(r => r.algo === 'VWAP');
+      if (!twap || !vwap) return;
+      const n = Math.max(twap.slices.length, vwap.slices.length);
+      const maxQ = Math.max(...twap.slices.map(s => s.qty), ...vwap.slices.map(s => s.qty), 10);
+      const padL = 44, padR = 20, padT = 22, padB = 24, plotW = w - padL - padR, plotH = h - padT - padB;
+      const groupW = plotW / n;
+      const bw = Math.min(26, groupW * 0.34);
+
+      for (let i = 0; i < n; i++) {
+        const gx = padL + (i + 0.5) * groupW;
+        const tq = (twap.slices[i] && twap.slices[i].qty) || 0;
+        const vq = (vwap.slices[i] && vwap.slices[i].qty) || 0;
+        const th = (tq / maxQ) * plotH;
+        const vh = (vq / maxQ) * plotH;
+        ctx.fillStyle = css('--primary');
+        ctx.fillRect(gx - bw - 2, padT + plotH - th, bw, th);
+        ctx.fillStyle = css('--ok');
+        ctx.fillRect(gx + 2, padT + plotH - vh, bw, vh);
+        ctx.fillStyle = css('--muted'); ctx.font = '10.5px ui-monospace, monospace'; ctx.textAlign = 'center';
+        ctx.fillText(`S${i + 1}`, gx, h - 7);
+      }
+      ctx.textAlign = 'left'; ctx.font = '11px sans-serif';
+      ctx.fillStyle = css('--primary'); ctx.fillText('■ TWAP Slice Qty', padL, 14);
+      ctx.fillStyle = css('--ok'); ctx.fillText('■ VWAP Slice Qty (U-shaped)', padL + 125, 14);
+    }
 
     async function runAlgoSim() {
       const st = document.getElementById('algoStatus');
@@ -317,6 +361,7 @@
         document.getElementById('algoBody').innerHTML = res.results.map(r => `
           <tr><td><strong>${r.algo}</strong></td><td class="mono">${r.filled_qty}</td><td class="mono">${r.avg_fill_price.toFixed(4)}</td><td class="mono ${r.slippage_bps > 15 ? 'err' : 'ok'}">${r.slippage_bps.toFixed(2)} bps</td></tr>
         `).join('');
+        drawSliceChart(res.results);
         st.textContent = '';
       } catch (err) { st.textContent = err.message; }
     }
@@ -372,13 +417,16 @@
     document.getElementById('submitOrdBtn').addEventListener('click', async () => {
       const st = document.getElementById('ordStatus');
       try {
+        const dispVal = document.getElementById('ordDisplayInput').value;
+        const oType = document.getElementById('ordTypeSel').value;
         const res = await fetchJson('/api/order', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             side: document.getElementById('ordSideSel').value,
-            order_type: document.getElementById('ordTypeSel').value,
-            price: document.getElementById('ordTypeSel').value === 'limit' ? parseFloat(document.getElementById('ordPriceInput').value) : null,
+            order_type: oType,
+            price: oType === 'market' ? null : parseFloat(document.getElementById('ordPriceInput').value),
             qty: parseInt(document.getElementById('ordQtyInput').value, 10),
+            display_qty: dispVal ? parseInt(dispVal, 10) : null,
           })
         });
         st.textContent = `✓ ${res.order_id} | Filled ${res.filled_qty} (${res.trades_count} trades)`;

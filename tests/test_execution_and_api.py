@@ -41,3 +41,9 @@ def test_api_order_cancel_and_simulation():
 
     rst = client.post("/api/reset")
     assert rst.status_code == 200
+
+    # API IOC & Iceberg order
+    ice = client.post("/api/order", json={"side": "sell", "order_type": "limit", "qty": 120, "price": 102.0, "display_qty": 40})
+    assert ice.status_code == 200
+    ioc = client.post("/api/order", json={"side": "buy", "order_type": "ioc", "qty": 500, "price": 100.15})
+    assert ioc.status_code == 200

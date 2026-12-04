@@ -15,9 +15,10 @@ from .execution import compare_execution_algos
 
 class OrderRequest(BaseModel):
     side: Literal["buy", "sell"]
-    order_type: Literal["limit", "market"] = "limit"
+    order_type: Literal["limit", "market", "ioc", "fok"] = "limit"
     qty: int = Field(..., ge=1, le=5000)
     price: Optional[float] = Field(default=None, gt=0)
+    display_qty: Optional[int] = Field(default=None, ge=1, le=5000)
 
 
 class ExecutionSimRequest(BaseModel):
@@ -71,12 +72,19 @@ def create_app(seed: int = 42) -> FastAPI:
 
     @app.post("/api/order")
     def submit_order(req: OrderRequest) -> dict:
-        if req.order_type == "limit" and req.price is None:
-            raise HTTPException(status_code=400, detail="Limit order requires a positive price")
+        if req.order_type in ("limit", "ioc", "fok") and req.price is None:
+            raise HTTPException(status_code=400, detail=f"{req.order_type} order requires a positive price")
         state["oid"] += 1
         oid = f"usr-{state['oid']}"
         trades = state["book"].submit_order(
-            Order(order_id=oid, side=req.side, order_type=req.order_type, qty=req.qty, price=req.price)
+            Order(
+                order_id=oid,
+                side=req.side,
+                order_type=req.order_type,
+                qty=req.qty,
+                price=req.price,
+                display_qty=req.display_qty,
+            )
         )
         return {
             "order_id": oid,
