@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .book import Order, seed_realistic_book
-from .execution import compare_execution_algos
+from .execution import compare_execution_algos, simulate_market_making
 
 
 class OrderRequest(BaseModel):
@@ -25,6 +25,12 @@ class ExecutionSimRequest(BaseModel):
     total_qty: int = Field(default=450, ge=50, le=3000)
     side: Literal["buy", "sell"] = "buy"
     n_slices: int = Field(default=6, ge=2, le=20)
+
+
+class MarketMakingRequest(BaseModel):
+    n_steps: int = Field(default=60, ge=20, le=200)
+    gamma: float = Field(default=0.05, ge=0.0, le=0.25)
+    half_spread: float = Field(default=0.10, ge=0.02, le=0.50)
 
 
 def create_app(seed: int = 42) -> FastAPI:
@@ -108,6 +114,15 @@ def create_app(seed: int = 42) -> FastAPI:
     @app.post("/api/simulate-execution")
     def simulate_execution(req: ExecutionSimRequest) -> dict:
         return compare_execution_algos(total_qty=req.total_qty, side=req.side, n_slices=req.n_slices, seed=seed)
+
+    @app.post("/api/simulate-mm")
+    def simulate_mm(req: MarketMakingRequest) -> dict:
+        return simulate_market_making(
+            n_steps=req.n_steps,
+            gamma=req.gamma,
+            half_spread=req.half_spread,
+            seed=seed,
+        )
 
     return app
 

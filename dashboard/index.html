@@ -176,6 +176,15 @@
             <button id="runAlgoBtn" class="btn-primary">Run Sweep vs TWAP vs VWAP</button>
             <div id="algoStatus" class="mono" style="margin-top:8px;"></div>
           </div>
+
+          <div class="card">
+            <h2 id="mmCardTitle">Market Making (Inventory Risk)</h2>
+            <label for="mmGammaInput">Inventory Skew (γ): <span id="mmGammaVal" class="mono">0.05</span></label>
+            <input id="mmGammaInput" type="range" min="0" max="0.20" step="0.01" value="0.05" />
+            <button id="runMmBtn" class="btn-primary">Run Naive vs Skewed MM</button>
+            <div id="mmSummary" class="mono" style="margin-top:8px;font-size:11px;"></div>
+            <canvas id="mmCanvas" width="320" height="120" style="margin-top:8px;"></canvas>
+          </div>
         </div>
       </div>
     </div>
@@ -434,12 +443,57 @@
       } catch (err) { st.textContent = `✗ ${err.message}`; }
     });
 
+    document.getElementById('mmGammaInput').addEventListener('input', (e) => {
+      document.getElementById('mmGammaVal').textContent = parseFloat(e.target.value).toFixed(2);
+    });
+
+    async function runMmSim() {
+      const gamma = parseFloat(document.getElementById('mmGammaInput').value);
+      const res = await fetchJson('/api/simulate-mm', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ n_steps: 60, gamma, half_spread: 0.10 })
+      });
+      document.getElementById('mmSummary').innerHTML =
+        `Naive MM: PnL <span class="${res.naive.final_pnl >= 0 ? 'ok' : 'err'}">${res.naive.final_pnl}</span> | Max|Inv| ${res.naive.max_abs_inventory}<br/>` +
+        `Skewed MM: PnL <span class="${res.skewed.final_pnl >= 0 ? 'ok' : 'err'}">${res.skewed.final_pnl}</span> | Max|Inv| <span class="ok">${res.skewed.max_abs_inventory}</span>`;
+
+      const c = document.getElementById('mmCanvas');
+      const dpr = window.devicePixelRatio || 1;
+      const w = 320, h = 120;
+      c.width = w * dpr; c.height = h * dpr;
+      const ctx = c.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      const allInv = [...res.naive.inv_series, ...res.skewed.inv_series, 10, -10];
+      const maxI = Math.max(...allInv.map(Math.abs), 10);
+      const midY = h / 2;
+      ctx.strokeStyle = css('--border'); ctx.beginPath(); ctx.moveTo(8, midY); ctx.lineTo(w - 8, midY); ctx.stroke();
+
+      const drawLine = (arr, color) => {
+        ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.beginPath();
+        arr.forEach((v, i) => {
+          const x = 8 + (i / Math.max(1, arr.length - 1)) * (w - 16);
+          const y = midY - (v / maxI) * (h * 0.40);
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      };
+      drawLine(res.naive.inv_series, css('--err'));
+      drawLine(res.skewed.inv_series, css('--ok'));
+      ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+      ctx.fillStyle = css('--err'); ctx.fillText('— Naive Inv', 10, 13);
+      ctx.fillStyle = css('--ok'); ctx.fillText('— Skewed Inv', 85, 13);
+    }
+
     document.getElementById('resetBookBtn').addEventListener('click', async () => { renderBook(await fetchJson('/api/reset', { method: 'POST' })); });
     document.getElementById('runAlgoBtn').addEventListener('click', runAlgoSim);
+    document.getElementById('runMmBtn').addEventListener('click', runMmSim);
 
     applyI18n();
     fetchJson('/api/book').then(renderBook);
     runAlgoSim();
+    runMmSim();
   </script>
 </body>
 </html>

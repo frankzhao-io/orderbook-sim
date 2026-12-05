@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from orderbook_sim.api import create_app
-from orderbook_sim.execution import compare_execution_algos
+from orderbook_sim.execution import compare_execution_algos, simulate_market_making
 
 
 def test_execution_algos_conservation_and_slippage_order():
@@ -47,3 +47,11 @@ def test_api_order_cancel_and_simulation():
     assert ice.status_code == 200
     ioc = client.post("/api/order", json={"side": "buy", "order_type": "ioc", "qty": 500, "price": 100.15})
     assert ioc.status_code == 200
+
+    mm = client.post("/api/simulate-mm", json={"n_steps": 60, "gamma": 0.05, "half_spread": 0.10})
+    assert mm.status_code == 200
+    mdata = mm.json()
+    assert mdata["skewed"]["max_abs_inventory"] <= mdata["naive"]["max_abs_inventory"]
+
+    mm_direct = simulate_market_making(n_steps=60, gamma=0.08, seed=42)
+    assert mm_direct["skewed"]["max_abs_inventory"] < mm_direct["naive"]["max_abs_inventory"]

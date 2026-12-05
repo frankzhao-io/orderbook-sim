@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import random
 from typing import Dict, List
 
 from .book import Order, OrderBook, Side, seed_realistic_book
@@ -110,4 +111,78 @@ def compare_execution_algos(
         "side": side,
         "arrival_mid": arrival_mid,
         "results": [sweep_res, twap_res, vwap_res],
+    }
+
+
+def simulate_market_making(
+    n_steps: int = 60,
+    gamma: float = 0.05,
+    half_spread: float = 0.10,
+    order_size: int = 10,
+    max_inventory: int = 50,
+    seed: int = 42,
+) -> Dict:
+    """Compare Naive Symmetric vs Inventory-Skewed (Avellaneda-Stoikov) Market Making."""
+    rng = random.Random(seed)
+    mid = 100.0
+
+    # Generate identical market mid-price path and incoming toxic/flow arrivals
+    path = []
+    for t in range(n_steps):
+        # Mild trending regime + noise to expose inventory risk
+        drift = 0.04 if (15 <= t <= 35) else -0.02 if (40 <= t <= 55) else 0.0
+        mid = max(50.0, round(mid + drift + rng.gauss(0.0, 0.14), 4))
+        flow_buy_bias = 0.65 if drift > 0 else 0.35 if drift < 0 else 0.50
+        u1 = rng.random()
+        u2 = rng.random()
+        path.append((mid, flow_buy_bias, u1, u2))
+
+    def _run_mm(skew_gamma: float) -> Dict:
+        cash = 0.0
+        inv = 0
+        fills = 0
+        max_abs_inv = 0
+        pnl_series = []
+        inv_series = []
+
+        for m, bias, u1, u2 in path:
+            res_price = m - skew_gamma * inv
+            bid = res_price - half_spread
+            ask = res_price + half_spread
+
+            # Probability of incoming sell hitting our bid vs incoming buy lifting our ask
+            bid_fill_prob = min(0.85, max(0.05, 0.55 - (m - bid) * 1.2 + (1.0 - bias - 0.5) * 0.4))
+            ask_fill_prob = min(0.85, max(0.05, 0.55 - (ask - m) * 1.2 + (bias - 0.5) * 0.4))
+
+            if u1 < bid_fill_prob and inv + order_size <= max_inventory:
+                inv += order_size
+                cash -= order_size * bid
+                fills += 1
+            if u2 < ask_fill_prob and inv - order_size >= -max_inventory:
+                inv -= order_size
+                cash += order_size * ask
+                fills += 1
+
+            max_abs_inv = max(max_abs_inv, abs(inv))
+            mtm_pnl = cash + inv * m
+            pnl_series.append(round(mtm_pnl, 2))
+            inv_series.append(inv)
+
+        return {
+            "final_pnl": round(pnl_series[-1] if pnl_series else 0.0, 2),
+            "final_inventory": inv,
+            "max_abs_inventory": max_abs_inv,
+            "fills": fills,
+            "pnl_series": pnl_series,
+            "inv_series": inv_series,
+        }
+
+    naive = _run_mm(0.0)
+    skewed = _run_mm(gamma)
+    return {
+        "n_steps": n_steps,
+        "gamma": gamma,
+        "mid_series": [round(p[0], 3) for p in path],
+        "naive": naive,
+        "skewed": skewed,
     }
