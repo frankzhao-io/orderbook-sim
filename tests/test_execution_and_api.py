@@ -23,6 +23,7 @@ def test_api_order_cancel_and_simulation():
     assert client.get("/health").status_code == 200
     snap = client.get("/api/book").json()
     assert snap["best_bid"] < snap["best_ask"]
+    assert -1.0 <= snap["imbalance"] <= 1.0
 
     placed = client.post("/api/order", json={"side": "buy", "order_type": "limit", "qty": 30, "price": 99.0})
     assert placed.status_code == 200

@@ -81,3 +81,13 @@ def test_iceberg_order_replenishes_and_requeues_fifo():
     # Next buy 20 must match reg first (FIFO priority after iceberg re-queued)
     t2 = book.submit_order(Order("b2", "buy", "market", 20))
     assert t2[0].sell_order_id == "reg" and t2[0].qty == 20
+
+
+def test_order_book_imbalance():
+    book = OrderBook()
+    assert book.order_book_imbalance() is None
+
+    book.submit_order(Order("b1", "buy", "limit", 150, 99.5))
+    book.submit_order(Order("s1", "sell", "limit", 50, 100.5))
+    # (150 - 50) / (150 + 50) = 0.5
+    assert book.order_book_imbalance(levels=5) == 0.5

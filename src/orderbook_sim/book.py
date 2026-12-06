@@ -219,6 +219,16 @@ class OrderBook:
 
         return {"bids": bid_lvls, "asks": ask_lvls}
 
+    def order_book_imbalance(self, levels: int = 5) -> Optional[float]:
+        """Compute top-N level Order Book Imbalance: (V_bid - V_ask) / (V_bid + V_ask) in [-1, 1]."""
+        depth = self.l2_depth(levels=levels)
+        bid_vol = sum(lvl["qty"] for lvl in depth["bids"])
+        ask_vol = sum(lvl["qty"] for lvl in depth["asks"])
+        total = bid_vol + ask_vol
+        if total == 0:
+            return None
+        return round((bid_vol - ask_vol) / total, 4)
+
     def resting_orders(self, limit: int = 30) -> List[Dict]:
         """Return active resting orders for UI inspection and cancellation."""
         out = []

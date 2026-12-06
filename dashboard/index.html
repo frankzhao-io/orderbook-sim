@@ -31,8 +31,8 @@
     .tab-btn { border: 1px solid var(--border); background: var(--panel); color: var(--muted); padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
     .tab-btn.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
     .hidden { display: none !important; }
-    .kpi-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px; }
-    @media (max-width: 960px) { .kpi-row { grid-template-columns: repeat(3, 1fr); } }
+    .kpi-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; margin-bottom: 14px; }
+    @media (max-width: 960px) { .kpi-row { grid-template-columns: repeat(4, 1fr); } }
     @media (max-width: 540px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
     .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
     .kpi .lbl { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
@@ -93,6 +93,7 @@
         <div class="kpi"><div class="lbl"><span id="lblAsk">Best Ask</span><span class="tip-badge" data-tip-key="tipAsk" data-tip="Lowest sell limit price currently resting on the book.">?</span></div><div class="val err" id="kAsk">—</div></div>
         <div class="kpi"><div class="lbl"><span id="lblSpr">Spread</span><span class="tip-badge" data-tip-key="tipSpr" data-tip="Best Ask minus Best Bid — transaction friction.">?</span></div><div class="val" id="kSpr">—</div></div>
         <div class="kpi"><div class="lbl"><span id="lblMid">Mid Price</span><span class="tip-badge" data-tip-key="tipMid" data-tip="Average of Best Bid and Best Ask.">?</span></div><div class="val" id="kMid">—</div></div>
+        <div class="kpi"><div class="lbl"><span id="lblObi">OBI (Top 5)</span><span class="tip-badge" data-tip-key="tipObi" data-tip="Order Book Imbalance: (BidVol - AskVol) / (BidVol + AskVol) across top 5 levels.">?</span></div><div class="val" id="kObi">—</div></div>
         <div class="kpi"><div class="lbl"><span id="lblTrd">Total Trades</span><span class="tip-badge" data-tip-key="tipTrd" data-tip="Executed fills recorded by the matching engine.">?</span></div><div class="val" id="kTrd">0</div></div>
         <div class="kpi"><div class="lbl"><span id="lblOrd">Resting Orders</span><span class="tip-badge" data-tip-key="tipOrd" data-tip="Active unfilled limit orders sitting in FIFO queues.">?</span></div><div class="val" id="kOrd">0</div></div>
       </div>
@@ -203,7 +204,7 @@
         sub: 'Price-Time Priority Limit Order Book & TWAP / VWAP Execution Simulator',
         tabMain: 'Order Book & Execution', tabGuide: 'Matching Engine Guide',
         themeLight: 'Theme: Light', themeDark: 'Theme: Dark',
-        lblBid: 'Best Bid', lblAsk: 'Best Ask', lblSpr: 'Spread', lblMid: 'Mid Price', lblTrd: 'Total Trades', lblOrd: 'Resting Orders',
+        lblBid: 'Best Bid', lblAsk: 'Best Ask', lblSpr: 'Spread', lblMid: 'Mid Price', lblObi: 'OBI (Top 5)', lblTrd: 'Total Trades', lblOrd: 'Resting Orders',
         depthTitle: 'L2 Cumulative Order Book Depth (Bids vs Asks)', resetBookBtn: 'Reset Book',
         algoTitle: 'Execution Algo Comparison (Market Sweep vs TWAP vs VWAP)',
         tapeTitle: 'Recent Trades Tape', restTitle: 'Resting Orders (Click Cancel)',
@@ -213,6 +214,7 @@
         tipAsk: 'Lowest sell limit price currently resting on the book.',
         tipSpr: 'Best Ask minus Best Bid — immediate crossing cost.',
         tipMid: 'Average of Best Bid and Best Ask.',
+        tipObi: 'Order Book Imbalance: (BidVol - AskVol) / (BidVol + AskVol) across top 5 levels.',
         tipTrd: 'Executed fills recorded by the matching engine.',
         tipOrd: 'Active unfilled limit orders sitting in FIFO queues.',
       },
@@ -220,7 +222,7 @@
         sub: '價格時間優先限價委託簿撮合引擎 & TWAP / VWAP 拆單執行模擬器',
         tabMain: '委託簿與拆單模擬', tabGuide: '撮合原理與流程圖',
         themeLight: '主題：淺色', themeDark: '主題：深色',
-        lblBid: '最佳買價', lblAsk: '最佳賣價', lblSpr: '買賣價差', lblMid: '中間價', lblTrd: '總成交筆數', lblOrd: '掛單筆數',
+        lblBid: '最佳買價', lblAsk: '最佳賣價', lblSpr: '買賣價差', lblMid: '中間價', lblObi: '盤口失衡 (OBI)', lblTrd: '總成交筆數', lblOrd: '掛單筆數',
         depthTitle: 'L2 委託簿累積深度圖（綠買盤 vs 紅賣盤）', resetBookBtn: '重置委託簿',
         algoTitle: '演算法下單對比（市價全敲 vs TWAP vs VWAP）',
         tapeTitle: '最新成交明細 (Trades)', restTitle: '未成交掛單（可單擊撤單）',
@@ -230,6 +232,7 @@
         tipAsk: '目前委託簿上最低的賣出限價（Ask）。',
         tipSpr: '最佳賣價減去最佳買價，代表立刻吃單的價差摩擦。',
         tipMid: '最佳買價與最佳賣價的平均值。',
+        tipObi: '前 5 檔委買與委賣量失衡指標：(買量 - 賣量) / (買量 + 賣量)，介於 -1 到 +1。',
         tipTrd: '撮合引擎已成交的筆數。',
         tipOrd: '目前仍在委託簿上排隊等待成交的限價單數。',
       }
@@ -300,6 +303,14 @@
       document.getElementById('kAsk').textContent = b.best_ask !== null ? b.best_ask.toFixed(2) : '—';
       document.getElementById('kSpr').textContent = b.spread !== null ? b.spread.toFixed(2) : '—';
       document.getElementById('kMid').textContent = b.mid_price !== null ? b.mid_price.toFixed(2) : '—';
+      const obiEl = document.getElementById('kObi');
+      if (b.imbalance === null || b.imbalance === undefined) {
+        obiEl.textContent = '—';
+        obiEl.className = 'val';
+      } else {
+        obiEl.textContent = (b.imbalance >= 0 ? '+' : '') + b.imbalance.toFixed(2);
+        obiEl.className = 'val ' + (b.imbalance > 0.1 ? 'ok' : (b.imbalance < -0.1 ? 'err' : ''));
+      }
       document.getElementById('kTrd').textContent = b.total_trades;
       document.getElementById('kOrd').textContent = b.resting_count;
       drawDepth(b.depth);

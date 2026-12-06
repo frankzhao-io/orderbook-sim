@@ -35,7 +35,7 @@ class MarketMakingRequest(BaseModel):
 
 def create_app(seed: int = 42) -> FastAPI:
     """Create and configure the Order Book Simulator FastAPI application."""
-    app = FastAPI(title="orderbook-sim", version="0.1.0")
+    app = FastAPI(title="orderbook-sim", version="0.4.0")
     state = {"book": seed_realistic_book(mid=100.0, tick_size=0.05, levels=10, seed=seed), "oid": 0}
     dashboard_path = Path(__file__).resolve().parents[2] / "dashboard" / "index.html"
 
@@ -46,6 +46,7 @@ def create_app(seed: int = 42) -> FastAPI:
             "best_ask": b.best_ask(),
             "spread": b.spread(),
             "mid_price": b.mid_price(),
+            "imbalance": b.order_book_imbalance(levels=5),
             "total_trades": len(b.trades),
             "resting_count": len(b.orders_by_id),
             "depth": b.l2_depth(levels=10),
