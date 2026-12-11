@@ -229,6 +229,70 @@ class OrderBook:
             return None
         return round((bid_vol - ask_vol) / total, 4)
 
+    def estimate_market_impact(self, side: str, qty: int) -> Dict:
+        """Estimate non-mutating VWAP, price levels swept, and slippage (bps) for a market order."""
+        if side not in ("buy", "sell"):
+            raise ValueError(f"Unsupported side: {side}")
+        if qty <= 0:
+            raise ValueError("qty must be positive")
+
+        prices = self.ask_prices if side == "buy" else list(reversed(self.bid_prices))
+        book = self.asks if side == "buy" else self.bids
+
+        remaining = qty
+        filled = 0
+        notional = 0.0
+        levels_consumed = 0
+        best_price: Optional[float] = None
+        worst_price: Optional[float] = None
+
+        for p in prices:
+            if remaining <= 0:
+                break
+            level_qty = sum(o.qty + o.hidden_qty for o in book[p])
+            if level_qty <= 0:
+                continue
+            take = min(remaining, level_qty)
+            if best_price is None:
+                best_price = p
+            worst_price = p
+            filled += take
+            notional += take * p
+            remaining -= take
+            levels_consumed += 1
+
+        if filled == 0 or best_price is None:
+            return {
+                "side": side,
+                "requested_qty": qty,
+                "fillable_qty": 0,
+                "unfilled_qty": qty,
+                "best_price": None,
+                "worst_price": None,
+                "vwap": None,
+                "slippage_abs": 0.0,
+                "slippage_bps": 0.0,
+                "levels_consumed": 0,
+                "fully_fillable": False,
+            }
+
+        vwap = round(notional / filled, 4)
+        slippage_abs = round(abs(vwap - best_price), 4)
+        slippage_bps = round((slippage_abs / best_price) * 10000.0, 2) if best_price > 0 else 0.0
+        return {
+            "side": side,
+            "requested_qty": qty,
+            "fillable_qty": filled,
+            "unfilled_qty": qty - filled,
+            "best_price": best_price,
+            "worst_price": worst_price,
+            "vwap": vwap,
+            "slippage_abs": slippage_abs,
+            "slippage_bps": slippage_bps,
+            "levels_consumed": levels_consumed,
+            "fully_fillable": filled == qty,
+        }
+
     def resting_orders(self, limit: int = 30) -> List[Dict]:
         """Return active resting orders for UI inspection and cancellation."""
         out = []

@@ -56,3 +56,23 @@ def test_api_order_cancel_and_simulation():
 
     mm_direct = simulate_market_making(n_steps=60, gamma=0.08, seed=42)
     assert mm_direct["skewed"]["max_abs_inventory"] < mm_direct["naive"]["max_abs_inventory"]
+
+
+def test_market_impact_endpoint_is_non_mutating():
+    app = create_app(seed=42)
+    client = TestClient(app)
+
+    before = client.get("/api/book").json()
+    res = client.get("/api/impact", params={"side": "buy", "qty": 300})
+    assert res.status_code == 200
+    imp = res.json()
+    assert imp["side"] == "buy"
+    assert imp["requested_qty"] == 300
+    assert imp["fillable_qty"] == 300
+    assert imp["levels_consumed"] >= 2
+    assert imp["vwap"] >= imp["best_price"]
+    assert imp["slippage_bps"] >= 0.0
+
+    after = client.get("/api/book").json()
+    assert after["total_trades"] == before["total_trades"]
+    assert after["resting_count"] == before["resting_count"]

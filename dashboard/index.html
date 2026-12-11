@@ -167,6 +167,22 @@
           </div>
 
           <div class="card">
+            <h2 id="impactCardTitle">Market Impact & Slippage</h2>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div>
+                <label for="impSideSel">Side</label>
+                <select id="impSideSel"><option value="buy">Buy</option><option value="sell">Sell</option></select>
+              </div>
+              <div>
+                <label for="impQtyInput">Sweep Qty</label>
+                <input id="impQtyInput" type="number" min="1" max="5000" value="250" />
+              </div>
+            </div>
+            <button id="calcImpactBtn" class="btn-outline" style="width:100%;margin-top:4px;">Estimate VWAP & Slippage</button>
+            <div id="impactOut" class="mono" style="margin-top:8px;font-size:12px;line-height:1.6;"></div>
+          </div>
+
+          <div class="card">
             <h2 id="simCardTitle">Execution Algo Race</h2>
             <label for="simQtyInput" id="lblSimQty">Parent Order Qty</label>
             <input id="simQtyInput" type="number" min="50" max="3000" step="50" value="450" />
@@ -497,12 +513,28 @@
       ctx.fillStyle = css('--ok'); ctx.fillText('— Skewed Inv', 85, 13);
     }
 
-    document.getElementById('resetBookBtn').addEventListener('click', async () => { renderBook(await fetchJson('/api/reset', { method: 'POST' })); });
+    async function updateImpact() {
+      const side = document.getElementById('impSideSel').value;
+      const qty = Math.max(1, Number(document.getElementById('impQtyInput').value) || 250);
+      const res = await fetchJson(`/api/impact?side=${encodeURIComponent(side)}&qty=${qty}`);
+      const out = document.getElementById('impactOut');
+      if (res.fillable_qty === 0) {
+        out.innerHTML = `<span class="err">No liquidity on ${side} side</span>`;
+        return;
+      }
+      out.innerHTML = `
+        <div>VWAP: <strong>${res.vwap.toFixed(4)}</strong> (Best: ${res.best_price.toFixed(2)}, Worst: ${res.worst_price.toFixed(2)})</div>
+        <div>Slippage: <strong class="${res.slippage_bps > 15 ? 'err' : 'ok'}">${res.slippage_bps.toFixed(2)} bps</strong> · Levels: <strong>${res.levels_consumed}</strong> · Fill: <strong>${res.fillable_qty}/${res.requested_qty}</strong></div>
+      `;
+    }
+
+    document.getElementById('resetBookBtn').addEventListener('click', async () => { renderBook(await fetchJson('/api/reset', { method: 'POST' })); updateImpact(); });
+    document.getElementById('calcImpactBtn').addEventListener('click', updateImpact);
     document.getElementById('runAlgoBtn').addEventListener('click', runAlgoSim);
     document.getElementById('runMmBtn').addEventListener('click', runMmSim);
 
     applyI18n();
-    fetchJson('/api/book').then(renderBook);
+    fetchJson('/api/book').then((b) => { renderBook(b); updateImpact(); });
     runAlgoSim();
     runMmSim();
   </script>

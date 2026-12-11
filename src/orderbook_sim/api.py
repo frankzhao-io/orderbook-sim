@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
@@ -35,7 +35,7 @@ class MarketMakingRequest(BaseModel):
 
 def create_app(seed: int = 42) -> FastAPI:
     """Create and configure the Order Book Simulator FastAPI application."""
-    app = FastAPI(title="orderbook-sim", version="0.4.0")
+    app = FastAPI(title="orderbook-sim", version="0.5.0")
     state = {"book": seed_realistic_book(mid=100.0, tick_size=0.05, levels=10, seed=seed), "oid": 0}
     dashboard_path = Path(__file__).resolve().parents[2] / "dashboard" / "index.html"
 
@@ -76,6 +76,13 @@ def create_app(seed: int = 42) -> FastAPI:
     @app.get("/api/book")
     def get_book() -> dict:
         return _book_snapshot()
+
+    @app.get("/api/impact")
+    def get_market_impact(
+        side: Literal["buy", "sell"] = Query(default="buy"),
+        qty: int = Query(default=200, ge=1, le=5000),
+    ) -> dict:
+        return state["book"].estimate_market_impact(side=side, qty=qty)
 
     @app.post("/api/order")
     def submit_order(req: OrderRequest) -> dict:
